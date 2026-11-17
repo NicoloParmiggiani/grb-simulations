@@ -155,7 +155,14 @@ class ACSData():
 	@classmethod
 	def from_csv_file(cls, file, stop_time=None, chunk_size=None):
 		'''
-		Extract ACS hits from .csv.gz file in Savitri's format.
+		Extract ACS hits from a .csv.gz file.
+
+		Expected columns are ``datetime``, ``timestamp[s]``, ``ACS-A-Z1``,
+		``ACS-A-Z0``, ``ACS-C-X1``, ``ACS-C-X0``, ``ACS-B-Y1``, ``ACS-B-Y0``,
+		``BTO1``, ``BTO2``, ``latX``, ``lonX``, ``latZ``, and ``lonZ``.
+		Only the timestamp and the six ACS panel columns are used. If more
+		than one panel is non-zero in a row, the first panel in the order
+		ACS-A-Z1, ACS-A-Z0, ACS-C-X1, ACS-C-X0, ACS-B-Y0, ACS-B-Y1 is kept.
 
 		Parameters
 		----------
@@ -174,8 +181,11 @@ class ACSData():
 
 		logger.info(f"Reading file: {file}")
 
-		times = {'ACS-A-Z0': [], 'ACS-A-Z1': [], 'ACS-C-X0': [], 'ACS-C-X1': [], 'ACS-B-Y0': [], 'ACS-B-Y1': []}
-		energies = {'ACS-A-Z0': [], 'ACS-A-Z1': [], 'ACS-C-X0': [], 'ACS-C-X1': [], 'ACS-B-Y0': [], 'ACS-B-Y1': []}
+		panel_columns = ['ACS-A-Z1', 'ACS-A-Z0', 'ACS-C-X1', 'ACS-C-X0', 'ACS-B-Y0', 'ACS-B-Y1']
+		required_columns = ['timestamp[s]'] + panel_columns
+
+		times = {panel: [] for panel in panel_columns}
+		energies = {panel: [] for panel in panel_columns}
 
 		if chunk_size is None:
 
@@ -189,38 +199,25 @@ class ACSData():
 				chunks.append(chunk[chunk['timestamp[s]'] <= stop_time.to_value(u.s)])
 
 			data = pd.concat(chunks, ignore_index=True)
-		
-		for i in range(len(data['timestamp[s]'])):
 
-			if data['ACS_z1'][i] != 0.:
+		missing_columns = [column for column in required_columns if column not in data.columns]
+		if missing_columns:
+			raise RuntimeError(f"{file} is missing columns: {missing_columns}")
 
-				times['ACS-A-Z1'].append(float(data['timestamp[s]'][i]) * u.s)
-				energies['ACS-A-Z1'].append(float(data['ACS_z1'][i]) * u.keV)
+		timestamps = data['timestamp[s]'].to_numpy()
+		panel_energies = {panel: data[panel].to_numpy() for panel in panel_columns}
 
-			elif data['ACS_z0'][i] != 0.:
+		for i, timestamp in enumerate(timestamps):
 
-				times['ACS-A-Z0'].append(float(data['timestamp[s]'][i]) * u.s)
-				energies['ACS-A-Z0'].append(float(data['ACS_z0'][i]) * u.keV)
+			for panel in panel_columns:
 
-			elif data['ACS_x1'][i] != 0.:
+				energy = panel_energies[panel][i]
 
-				times['ACS-C-X1'].append(float(data['timestamp[s]'][i]) * u.s)
-				energies['ACS-C-X1'].append(float(data['ACS_x1'][i]) * u.keV)
+				if energy != 0.:
 
-			elif data['ACS_x0'][i] != 0.:
-
-				times['ACS-C-X0'].append(float(data['timestamp[s]'][i]) * u.s)
-				energies['ACS-C-X0'].append(float(data['ACS_x0'][i]) * u.keV)
-
-			elif data['ACS_y0'][i] != 0.:
-
-				times['ACS-B-Y0'].append(float(data['timestamp[s]'][i]) * u.s)
-				energies['ACS-B-Y0'].append(float(data['ACS_y0'][i]) * u.keV)
-
-			elif data['ACS_y1'][i] != 0.:
-
-				times['ACS-B-Y1'].append(float(data['timestamp[s]'][i]) * u.s)
-				energies['ACS-B-Y1'].append(float(data['ACS_y1'][i]) * u.keV)
+					times[panel].append(float(timestamp) * u.s)
+					energies[panel].append(float(energy) * u.keV)
+					break
 
 		acs_data = cls({key: list(zip(times[key], energies[key])) for key in times})
 
