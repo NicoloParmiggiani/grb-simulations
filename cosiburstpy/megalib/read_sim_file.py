@@ -81,7 +81,7 @@ def read_sim_file(file, mass_model):
 
 				hit = event.GetHTAt(i)
 
-				if hit.GetDetectorType() == 8:
+				if hit.GetDetectorType() == 8 or hit.GetDetectorType() == 4:
 
 					position = hit.GetPosition()
 
